@@ -23,13 +23,19 @@ class NotificationStateAdapter extends TypeAdapter<NotificationState> {
       patternStep: fields[3] as int,
       notifEnabled: fields[4] as bool,
       contentType: fields[5] as String,
+      lastType: fields[6] as String?,
+      lastIndex: fields[7] as int?,
+      lastScheduledDate: fields[8] as String?,
+      todayType: fields[9] as String?,
+      todayIndex: fields[10] as int?,
+      todayDate: fields[11] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, NotificationState obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(12)
       ..writeByte(0)
       ..write(obj.quoteIndex)
       ..writeByte(1)
@@ -41,7 +47,19 @@ class NotificationStateAdapter extends TypeAdapter<NotificationState> {
       ..writeByte(4)
       ..write(obj.notifEnabled)
       ..writeByte(5)
-      ..write(obj.contentType);
+      ..write(obj.contentType)
+      ..writeByte(6)
+      ..write(obj.lastType)
+      ..writeByte(7)
+      ..write(obj.lastIndex)
+      ..writeByte(8)
+      ..write(obj.lastScheduledDate)
+      ..writeByte(9)
+      ..write(obj.todayType)
+      ..writeByte(10)
+      ..write(obj.todayIndex)
+      ..writeByte(11)
+      ..write(obj.todayDate);
   }
 
   @override

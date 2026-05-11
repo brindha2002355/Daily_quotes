@@ -201,7 +201,6 @@ class AppLogo extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: AppGradients.gold,
         boxShadow: [
           BoxShadow(
             color: AppColors.gold.withOpacity(0.5),
@@ -210,11 +209,12 @@ class AppLogo extends StatelessWidget {
           ),
         ],
       ),
-      child: Center(
-        child: Icon(
-          Icons.auto_awesome,
-          color: const Color(0xFF1A0A2E),
-          size: size * 0.45,
+      child: ClipOval(
+        child: Image.asset(
+          'assets/images/app_icon.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
         ),
       ),
     );
@@ -234,7 +234,7 @@ class AppLogoTitle extends StatelessWidget {
         ShaderMask(
           shaderCallback: (bounds) => AppGradients.gold.createShader(bounds),
           child: const Text(
-            'Daily Blessings',
+            'Daily Soup Quotes',
             style: TextStyle(
               fontSize: 26,
               fontWeight: FontWeight.w700,

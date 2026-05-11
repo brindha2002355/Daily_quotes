@@ -1,9 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
-
-import '../provider/auth_provider.dart';
 import '../services/notification_service.dart';
+import 'widgets/appcolors.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -13,473 +11,363 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-
-  String userId = '';
-
+  String userId = 'local_user';
+  // settings_page.dart
   String _selectedLanguage = 'English';
-  String _selectedContentType = 'Bible Verses';
+  String _selectedContentType = 'Quotes';  // ✅ 'Bible Verses' → 'Quotes'
   bool _pushNotificationsEnabled = true;
 
   @override
   void initState() {
     super.initState();
-    loadUserId();
+    _loadCurrentSettings();
   }
 
-  Future<void> loadUserId() async {
-
-    final box = await Hive.openBox(
-      AuthProvider.boxName,
-    );
-
-    userId = box.get(
-      AuthProvider.keyUserId,
-      defaultValue: '',
-    );
-
-    print("USER ID : $userId");
-
-    setState(() {});
+  void _loadCurrentSettings() {
+    final state = NotificationService.getCurrentState('local_user');
+    if (state == null) return;
+    setState(() {
+      _pushNotificationsEnabled = state.notifEnabled;
+      if (state.contentType == 'quotes') {
+        _selectedContentType = 'Quotes';
+      } else if (state.contentType == 'verse_ta') {
+        _selectedContentType = 'Bible Verses';
+        _selectedLanguage = 'Tamil';
+      } else {
+        _selectedContentType = 'Bible Verses';
+        _selectedLanguage = 'English';
+      }
+    });
   }
 
+  // ✅ Snackbar helper
+  void _showSnackbar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(
+              isError
+                  ? Icons.notifications_off_rounded
+                  : Icons.check_circle_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor:
+        isError ? Colors.red.shade700 : const Color(0xFF00087E),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isError
+                ? Colors.red.shade300
+                : AppColors.gold.withOpacity(0.4),
+          ),
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  // ✅ Update settings + show snackbar
   Future<void> updateNotificationSettings({
     required String contentType,
   }) async {
-
-    if (userId.isEmpty) return;
-
     await NotificationService.updateSettings(
-      userId: userId,
+      userId: 'local_user',
       enabled: _pushNotificationsEnabled,
       contentType: contentType,
     );
+
+    if (!mounted) return;
+
+    // Pick snackbar message based on what changed
+    String message;
+    if (!_pushNotificationsEnabled) {
+      message = '🔕 Notifications disabled';
+    } else if (contentType == 'quotes') {
+      message = '✨ Quotes selected — starts tomorrow at 6AM';
+    } else if (contentType == 'verse_en') {
+      message = '📖 English Bible Verses — starts tomorrow at 6AM';
+    } else if (contentType == 'verse_ta') {
+      message = '📖 Tamil Bible Verses — starts tomorrow at 6AM';
+    } else {
+      message = '✅ Settings saved — starts tomorrow at 6AM';
+    }
+
+    _showSnackbar(message, isError: !_pushNotificationsEnabled);
   }
 
   @override
   Widget build(BuildContext context) {
-
     return Scaffold(
-      backgroundColor: const Color(0xFF12121F),
-
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF12121F),
-        elevation: 0,
-
-        leading: const Icon(
-          Icons.settings_outlined,
-          color: Colors.white70,
-          size: 20,
-        ),
-
-        title: const Text(
-          'Settings',
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 14,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-      ),
-
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-
-            // ================= HEADER =================
-
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 8,
-              ),
-
-              child: Row(
-                children: [
-
-                  GestureDetector(
-                    onTap: () => Navigator.maybePop(context),
-
-                    child: const Icon(
-                      Icons.arrow_back,
-                      color: Colors.white,
-                      size: 22,
-                    ),
-                  ),
-
-                  const SizedBox(width: 12),
-
-                  const Text(
-                    'Settings',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-
-                  const Spacer(),
-
-                  Container(
-                    width: 36,
-                    height: 36,
-
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-
-                      border: Border.all(
-                        color: const Color(0xFF7C5CBF),
-                        width: 2,
-                      ),
-
-                      color: const Color(0xFF2A2A3E),
-                    ),
-
-                    child: const Icon(
-                      Icons.person,
-                      color: Colors.white70,
-                      size: 20,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ================= GENERAL TEXT =================
-
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 4,
-              ),
-
-              child: Text(
-                'GENERAL PREFERENCES',
-
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.5),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-
-              child: Text(
-                'Customize how you experience Bible Verses & Quotes.',
-
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.4),
-                  fontSize: 12,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // ================= CONTENT TYPE =================
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-
-              child: _SectionCard(
-                icon: Icons.menu_book_outlined,
-                title: 'Content Type',
-
-                child: Column(
+      backgroundColor: const Color(0xFF00087E),
+      body: Column(
+        children: [
+          // ── Top Bar ──────────────────────────────────────────
+          Container(
+            color: const Color(0xFF00087E),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 16, vertical: 14),
+                child: Row(
                   children: [
-
-                    _LanguageOption(
-                      language: 'Bible Verses',
-
-                      isSelected:
-                      _selectedContentType == 'Bible Verses',
-
-                      onTap: () async {
-
-                        setState(() {
-                          _selectedContentType = 'Bible Verses';
-                        });
-
-                        await updateNotificationSettings(
-                          contentType: _selectedLanguage == 'Tamil'
-                              ? 'verse_ta'
-                              : 'verse_en',
-                        );
-                      },
+                    GestureDetector(
+                      onTap: () => Navigator.maybePop(context),
+                      child: const Icon(Icons.arrow_back,
+                          color: AppColors.gold, size: 24),
                     ),
-
-                    Divider(
-                      color: Colors.white.withOpacity(0.05),
-                      height: 1,
-                      indent: 16,
-                      endIndent: 16,
-                    ),
-
-                    _LanguageOption(
-                      language: 'Quotes',
-
-                      isSelected:
-                      _selectedContentType == 'Quotes',
-
-                      onTap: () async {
-
-                        setState(() {
-                          _selectedContentType = 'Quotes';
-                        });
-
-                        await updateNotificationSettings(
-                          contentType: 'quotes',
-                        );
-                      },
+                    const SizedBox(width: 12),
+                    const Text(
+                      'Settings',
+                      style: TextStyle(
+                        color: AppColors.gold,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        fontFamily: 'Georgia',
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
+          ),
 
-            // ================= LANGUAGE =================
+          // ── Body ─────────────────────────────────────────────
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(gradient: AppGradients.background),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 8),
 
-            if (_selectedContentType == 'Bible Verses') ...[
+                    Text(
+                      'GENERAL PREFERENCES',
+                      style: TextStyle(
+                        color: const Color(0xFF1A1A3E).withOpacity(0.6),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Customize how you experience Bible Verses & Quotes.',
+                      style: TextStyle(
+                        color: const Color(0xFF1A1A3E).withOpacity(0.5),
+                        fontSize: 12,
+                      ),
+                    ),
 
-              const SizedBox(height: 16),
+                    const SizedBox(height: 16),
 
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-
-                child: _SectionCard(
-                  icon: Icons.translate,
-                  title: 'Content Language',
-
-                  child: Column(
-                    children: [
-
-                      Padding(
-                        padding:
-                        const EdgeInsets.fromLTRB(16, 12, 16, 8),
-
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-
-                          child: Text(
-                            'Select Language',
-
-                            style: TextStyle(
-                              color:
-                              Colors.white.withOpacity(0.5),
-                              fontSize: 12,
-                            ),
+                    // ── Content Type ──────────────────────────
+                    _SectionCard(
+                      icon: Icons.menu_book_outlined,
+                      title: 'Content Type',
+                      child: Column(
+                        children: [
+                          _OptionTile(
+                            label: 'Bible Verses',
+                            isSelected:
+                            _selectedContentType == 'Bible Verses',
+                            onTap: () async {
+                              setState(() =>
+                              _selectedContentType = 'Bible Verses');
+                              await updateNotificationSettings(
+                                contentType: _selectedLanguage == 'Tamil'
+                                    ? 'verse_ta'
+                                    : 'verse_en',
+                              );
+                            },
                           ),
-                        ),
+                          Divider(
+                            color: AppColors.divider.withOpacity(0.2),
+                            height: 1,
+                            indent: 16,
+                            endIndent: 16,
+                          ),
+                          _OptionTile(
+                            label: 'Quotes',
+                            isSelected: _selectedContentType == 'Quotes',
+                            onTap: () async {
+                              setState(
+                                      () => _selectedContentType = 'Quotes');
+                              await updateNotificationSettings(
+                                  contentType: 'quotes');
+                            },
+                          ),
+                        ],
                       ),
+                    ),
 
-                      // English
-
-                      _LanguageOption(
-                        language: 'English',
-
-                        isSelected:
-                        _selectedLanguage == 'English',
-
-                        onTap: () async {
-
-                          setState(() {
-                            _selectedLanguage = 'English';
-                          });
-
-                          await updateNotificationSettings(
-                            contentType: 'verse_en',
-                          );
-                        },
-                      ),
-
-                      Divider(
-                        color: Colors.white.withOpacity(0.05),
-                        height: 1,
-                        indent: 16,
-                        endIndent: 16,
-                      ),
-
-                      // Tamil
-
-                      _LanguageOption(
-                        language: 'Tamil',
-
-                        isSelected:
-                        _selectedLanguage == 'Tamil',
-
-                        onTap: () async {
-
-                          setState(() {
-                            _selectedLanguage = 'Tamil';
-                          });
-
-                          await updateNotificationSettings(
-                            contentType: 'verse_ta',
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 16),
-
-            // ================= NOTIFICATIONS =================
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-
-              child: _SectionCard(
-                icon: Icons.notifications_outlined,
-                title: 'Notifications',
-
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-
-                  child: Row(
-                    children: [
-
-                      const Expanded(
+                    // ── Language ──────────────────────────────
+                    if (_selectedContentType == 'Bible Verses') ...[
+                      const SizedBox(height: 16),
+                      _SectionCard(
+                        icon: Icons.translate,
+                        title: 'Content Language',
                         child: Column(
-                          crossAxisAlignment:
-                          CrossAxisAlignment.start,
-
                           children: [
-
-                            Text(
-                              'Push Notifications',
-
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
+                            Padding(
+                              padding:
+                              const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Select Language',
+                                  style: TextStyle(
+                                    color: const Color(0xFF1A1A3E)
+                                        .withOpacity(0.5),
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
                             ),
-
-                            SizedBox(height: 2),
-
-                            Text(
-                              'Daily Quotes & Verses',
-
-                              style: TextStyle(
-                                color: Colors.white54,
-                                fontSize: 12,
-                              ),
+                            _OptionTile(
+                              label: 'English',
+                              isSelected: _selectedLanguage == 'English',
+                              onTap: () async {
+                                setState(
+                                        () => _selectedLanguage = 'English');
+                                await updateNotificationSettings(
+                                    contentType: 'verse_en');
+                              },
+                            ),
+                            Divider(
+                              color: AppColors.divider.withOpacity(0.2),
+                              height: 1,
+                              indent: 16,
+                              endIndent: 16,
+                            ),
+                            _OptionTile(
+                              label: 'Tamil',
+                              isSelected: _selectedLanguage == 'Tamil',
+                              onTap: () async {
+                                setState(() => _selectedLanguage = 'Tamil');
+                                await updateNotificationSettings(
+                                    contentType: 'verse_ta');
+                              },
                             ),
                           ],
                         ),
                       ),
-
-                      CupertinoSwitch(
-                        value: _pushNotificationsEnabled,
-
-                        onChanged: (val) async {
-
-                          setState(() {
-                            _pushNotificationsEnabled = val;
-                          });
-
-                          await updateNotificationSettings(
-                            contentType:
-                            _selectedContentType == 'Quotes'
-                                ? 'quotes'
-                                : (_selectedLanguage == 'Tamil'
-                                ? 'verse_ta'
-                                : 'verse_en'),
-                          );
-                        },
-
-                        activeColor: const Color(0xFF7C5CBF),
-                      ),
                     ],
-                  ),
-                ),
-              ),
-            ),
 
-            const SizedBox(height: 16),
+                    const SizedBox(height: 16),
 
-            // ================= ACCOUNT =================
+                    // ── Notifications Toggle ──────────────────
+                    _SectionCard(
+                      icon: Icons.notifications_outlined,
+                      title: 'Notifications',
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 14),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Push Notifications',
+                                    style: TextStyle(
+                                      color: Color(0xFF1A1A3E),
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Daily Quotes & Verses at 6AM',
+                                    style: TextStyle(
+                                      color: Color(0xFF444480),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            CupertinoSwitch(
+                              value: _pushNotificationsEnabled,
+                              activeColor: const Color(0xFF00087E),
+                              onChanged: (val) async {
+                                setState(() =>
+                                _pushNotificationsEnabled = val);
 
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+                                final contentType =
+                                _selectedContentType == 'Quotes'
+                                    ? 'quotes'
+                                    : (_selectedLanguage == 'Tamil'
+                                    ? 'verse_ta'
+                                    : 'verse_en');
 
-              child: _SectionCard(
-                icon: Icons.person_outline,
-                title: 'Account',
+                                await updateNotificationSettings(
+                                  contentType: contentType,
+                                );
 
-                child: ListTile(
-
-                  onTap: () {
-                    // Logout action
-                  },
-
-                  leading: const Icon(
-                    Icons.logout,
-                    color: Color(0xFFE05C5C),
-                    size: 20,
-                  ),
-
-                  title: const Text(
-                    'Logout',
-
-                    style: TextStyle(
-                      color: Color(0xFFE05C5C),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                                // ✅ Toggle-க்கு separate snackbar
+                                if (!mounted) return;
+                                _showSnackbar(
+                                  val
+                                      ? '🔔 Notifications enabled — daily at 6AM'
+                                      : '🔕 Notifications disabled',
+                                  isError: !val,
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
 
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    color: Colors.white30,
-                    size: 20,
-                  ),
+                    const SizedBox(height: 40),
 
-                  contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16),
+                    Center(
+                      child: Text(
+                        'Version 0.0.1',
+                        style: TextStyle(
+                          color: const Color(0xFF1A1A3E).withOpacity(0.3),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
               ),
             ),
-
-            const SizedBox(height: 40),
-
-            // ================= VERSION =================
-
-            Center(
-              child: Text(
-                'App Version 2.4.0 (Build 892)',
-
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.25),
-                  fontSize: 11,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-// ================= SECTION CARD =================
+// ── SECTION CARD ───────────────────────────────────────────────────
 
 class _SectionCard extends StatelessWidget {
-
   final IconData icon;
   final String title;
   final Widget child;
@@ -492,45 +380,32 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-
       children: [
-
         Row(
           children: [
-
-            Icon(
-              icon,
-              color: const Color(0xFFFFB347),
-              size: 16,
-            ),
-
+            Icon(icon, color: AppColors.divider, size: 16),
             const SizedBox(width: 6),
-
             Text(
               title,
-
               style: const TextStyle(
-                color: Colors.white,
+                color: Color(0xFF1A1A3E),
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
         ),
-
         const SizedBox(height: 8),
-
         Container(
           width: double.infinity,
-
           decoration: BoxDecoration(
-            color: const Color(0xFF1E1E30),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(12),
+            border:
+            Border.all(color: AppColors.divider.withOpacity(0.3)),
           ),
-
           child: child,
         ),
       ],
@@ -538,73 +413,58 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
-// ================= OPTION TILE =================
+// ── OPTION TILE ────────────────────────────────────────────────────
 
-class _LanguageOption extends StatelessWidget {
-
-  final String language;
+class _OptionTile extends StatelessWidget {
+  final String label;
   final bool isSelected;
   final VoidCallback onTap;
 
-  const _LanguageOption({
-    required this.language,
+  const _OptionTile({
+    required this.label,
     required this.isSelected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
-
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-
+        padding:
+        const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-
             Expanded(
               child: Text(
-                language,
-
+                label,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF1A1A3E),
                   fontSize: 14,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
-
             AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               width: 22,
               height: 22,
-
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-
-                color: isSelected
-                    ? const Color(0xFF7C5CBF)
-                    : Colors.transparent,
-
+                color: isSelected ? AppColors.gold : Colors.transparent,
                 border: Border.all(
                   color: isSelected
-                      ? const Color(0xFF7C5CBF)
-                      : Colors.white.withOpacity(0.3),
+                      ? AppColors.gold
+                      : const Color(0xFF1A1A3E).withOpacity(0.3),
                   width: 2,
                 ),
               ),
-
               child: isSelected
                   ? const Icon(
                 Icons.check,
                 size: 14,
-                color: Colors.white,
+                color: Color(0xFF00087E),
               )
                   : null,
             ),

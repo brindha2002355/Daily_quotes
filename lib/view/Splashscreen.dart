@@ -1,8 +1,4 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-
-import 'package:untitled/provider/auth_provider.dart';
 import 'package:untitled/view/widgets/appcolors.dart';
 import 'package:untitled/view/widgets/starpainter.dart';
 import 'package:untitled/view/widgets/widgets.dart';
@@ -24,8 +20,6 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-
-    // ── Animation setup ──────────────────────────────────────────────────
     _controller = AnimationController(
       duration: const Duration(milliseconds: 1800),
       vsync: this,
@@ -35,29 +29,13 @@ class _SplashScreenState extends State<SplashScreen>
       CurvedAnimation(parent: _controller, curve: Curves.elasticOut),
     );
     _controller.forward();
-
-    // ── Check Hive login state and route accordingly ──────────────────────
-    _checkLoginAndNavigate();
+    _goToHome();
   }
 
-  Future<void> _checkLoginAndNavigate() async {
-    // Wait for splash animation to feel complete
+  Future<void> _goToHome() async {
     await Future.delayed(const Duration(seconds: 3));
-
     if (!mounted) return;
-
-    final auth = context.read<AuthProvider>();
-    final loggedIn = await auth.isLoggedIn();
-
-    if (!mounted) return;
-
-    if (loggedIn) {
-      // ✅ Already logged in → go directly to Home
-      Navigator.pushReplacementNamed(context, '/home');
-    } else {
-      // ✅ Not logged in → go to Login
-      Navigator.pushReplacementNamed(context, '/login');
-    }
+    Navigator.pushReplacementNamed(context, '/home');
   }
 
   @override
@@ -70,7 +48,14 @@ class _SplashScreenState extends State<SplashScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(gradient: AppGradients.background),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF00087E), Color(0xFF000560), Color(0xFF00087E)],
+            stops: [0.0, 0.5, 1.0],
+          ),
+        ),
         child: Stack(
           children: [
             CustomPaint(
@@ -91,7 +76,8 @@ class _SplashScreenState extends State<SplashScreen>
                         shaderCallback: (bounds) =>
                             AppGradients.gold.createShader(bounds),
                         child: const Text(
-                          'Daily Blessings',
+                          'Daily Soup Quotes',
+                          textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 34,
                             fontWeight: FontWeight.w700,
@@ -105,19 +91,8 @@ class _SplashScreenState extends State<SplashScreen>
                       const Text(
                         'Inspiring Your Daily Walk with God',
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: AppColors.gold,
                           fontSize: 14,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 60),
-                      SizedBox(
-                        width: 200,
-                        // ── Manual button: only shown if user hasn't logged in ──
-                        child: GoldButton(
-                          label: 'BEGIN YOUR JOURNEY',
-                          onPressed: () =>
-                              Navigator.pushReplacementNamed(context, '/login'),
                         ),
                       ),
                     ],

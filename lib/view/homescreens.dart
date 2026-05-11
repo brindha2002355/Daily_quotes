@@ -1,11 +1,14 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/rendering.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:untitled/provider/auth_provider.dart';
 import 'package:untitled/services/notification_service.dart';
+import 'package:untitled/view/widgets/app_navigator.dart';
 import 'package:untitled/view/widgets/appcolors.dart';
-import 'package:untitled/view/widgets/starpainter.dart';
 import 'package:untitled/view/widgets/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -24,24 +27,56 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final List<Offset> _stars = generateStars(40);
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  Map<String, String>? _content; // Today's / notification content
+  // Key used to capture the shareable card as an image
+  final GlobalKey _shareKey = GlobalKey();
+
+  Map<String, String>? _content;
   bool _isLoading = true;
+  BannerAd? _bannerAd;
 
   static const String _appLink =
       'https://play.google.com/store/apps/details?id=com.youapp';
 
-  // ── INIT ───────────────────────────────────────────────────────
+
   @override
   void initState() {
     super.initState();
-    if (widget.notifType.isNotEmpty) {
-      _loadContent(widget.notifType, widget.notifIndex);
-    } else {
-      _loadTodayContent();
-    }
+
+    AppNavigator.onShowContent = ({required String type, required int index}) {
+      if (mounted) _loadContent(type, index);
+      _loadBannerAd();
+    };
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is Map && (args['type'] as String).isNotEmpty) {
+        _loadContent(args['type'] as String, args['index'] as int);
+      } else if (widget.notifType.isNotEmpty) {
+        _loadContent(widget.notifType, widget.notifIndex);
+      } else {
+        _loadTodayContent();
+      }
+    });
+
+    _loadBannerAd();
+  }
+
+  void _loadBannerAd() {
+    _bannerAd = BannerAd(
+      size: AdSize.banner,
+      adUnitId: 'ca-app-pub-3940256099942544/6300978111',
+      listener: BannerAdListener(),
+      request: const AdRequest(),
+    )..load();
+  }
+
+  @override
+  void dispose() {
+    AppNavigator.onShowContent = null;
+    _bannerAd?.dispose();
+    super.dispose();
   }
 
   @override
@@ -54,31 +89,58 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // ── LOAD TODAY'S CONTENT (app direct open) ─────────────────────
   void _loadTodayContent() {
     try {
-      final box = Hive.box(AuthProvider.boxName);
-      final userId = box.get(AuthProvider.keyUserId, defaultValue: '');
-      if (userId.isEmpty) {
-        setState(() => _isLoading = false);
+      const userId = 'local_user';
+
+      // ✅ Opened from notification tap — show that exact content
+      if (widget.notifType.isNotEmpty) {
+        _loadContent(widget.notifType, widget.notifIndex);
         return;
       }
 
       final state = NotificationService.getCurrentState(userId);
+
       if (state == null) {
-        setState(() => _isLoading = false);
+        // First ever launch
+        NotificationService.scheduleForUser(userId).then((_) {
+          if (!mounted) return;
+          final content = NotificationService.getTodayContent(userId);
+          setState(() {
+            _content = content;
+            _isLoading = false;
+          });
+        });
         return;
       }
 
-      final type = NotificationService.getCurrentType(state);
-      final index = NotificationService.getCurrentIndex(state, type);
-      _loadContent(type, index);
-    } catch (_) {
+      // ✅ Same content all day — changes next day automatically
+      final content = NotificationService.getTodayContent(userId);
+      setState(() {
+        _content = content;
+        _isLoading = false;
+      });
+
+      // Schedule in background
+      NotificationService.scheduleForUser(userId);
+
+    } catch (e) {
+      debugPrint('❌ _loadTodayContent: $e');
       setState(() => _isLoading = false);
     }
   }
 
-  // ── LOAD CONTENT BY TYPE + INDEX ───────────────────────────────
+  String _typeFromContentType(String contentType) {
+    switch (contentType) {
+      case 'quotes':
+        return 'quote';
+      case 'verse_ta':
+        return 'verse_ta';
+      default:
+        return 'verse_en';
+    }
+  }
+
   void _loadContent(String type, int index) {
     final content = NotificationService.getContentForDisplay(type, index);
     setState(() {
@@ -87,124 +149,150 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // ── SHARE — today's/notification content ───────────────────────
-  void _shareToWhatsApp() async {
-    final text = _content?['full'] ?? '';
-    if (text.isEmpty) return;
-    final encoded = Uri.encodeComponent(text);
-    final uri = Uri.parse('whatsapp://send?text=$encoded');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    } else {
-      await Share.share(text, subject: 'Daily Blessing');
+  // ── CONTENT LABEL HELPER ───────────────────────────────────────
+
+  String _contentLabel() {
+    final title = _content?['title'] ?? '';
+    if (title.contains('📖')) return "TODAY'S VERSE";
+    return "TODAY'S QUOTE";
+  }
+
+  Future<void> _shareAsImage() async {
+    // ✅ No content? Do nothing.
+    if (_content == null) return;
+
+    try {
+      final boundary = _shareKey.currentContext?.findRenderObject()
+      as RenderRepaintBoundary?;
+      if (boundary == null) return;
+
+      // 3.0 pixel ratio = crisp on high-DPI screens
+      final image = await boundary.toImage(pixelRatio: 3.0);
+      final byteData =
+      await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return;
+
+      final bytes = byteData.buffer.asUint8List();
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/daily_quote.png');
+      await file.writeAsBytes(bytes);
+
+      await Share.shareXFiles(
+        [XFile(file.path)],
+        subject: 'Daily Soup Quotes',
+      );
+    } catch (e) {
+      debugPrint('❌ _shareAsImage: $e');
     }
   }
 
-  void _shareGeneral() async {
-    final text = _content?['full'] ?? '';
-    if (text.isEmpty) return;
-    await Share.share(text, subject: 'Daily Blessing');
-  }
-
-  // ── SHARE APP LINK ─────────────────────────────────────────────
-  void _shareAppLink() async {
+  Future<void> _shareAppLink() async {
     await Share.share(
       '✝️ Start your day with God\'s word! Download Daily Blessings:\n$_appLink',
-      subject: 'Daily Blessings App',
+      subject: 'Daily Soup Quotes App',
     );
   }
 
-  void _rateUs() async {
+  Future<void> _rateUs() async {
     final uri = Uri.parse(_appLink);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
-  void _openPrivacyPolicy() async {
+  Future<void> _openPrivacyPolicy() async {
     final uri = Uri.parse('https://yourwebsite.com/privacy-policy');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
-  // ── LOGOUT ─────────────────────────────────────────────────────
-  void _confirmLogout() {
-    Navigator.pop(context);
-    showDialog(
+  void _showShareSheet() {
+    if (_content == null) return;
+
+    showModalBottomSheet(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1030),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Logout',
-            style: TextStyle(color: Colors.white, fontFamily: 'Georgia')),
-        content: const Text('Are you sure you want to logout?',
-            style: TextStyle(color: AppColors.textSecondary)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child:
-            const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
           ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              final auth = context.read<AuthProvider>();
-              await auth.clearSession();
-              if (!mounted) return;
-              Navigator.pushReplacementNamed(context, '/login');
-            },
-            child: const Text('Logout',
-                style: TextStyle(color: Color(0xFFE05C5C))),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF00087E),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border.all(color: AppColors.divider),
+            ),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,  // ← wraps content height
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.gold,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Share',
+                  style: TextStyle(
+                    color: AppColors.gold,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'Georgia',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Spread the word of God',
+                  style: TextStyle(color: AppColors.gold, fontSize: 12),
+                ),
+                const SizedBox(height: 24),
+                _ShareOption(
+                  icon: Icons.image_outlined,
+                  iconColor: AppColors.divider,
+                  title: 'Share Verse as Image',
+                  subtitle: 'Send today\'s content as a photo — WhatsApp, Instagram & more',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _shareAsImage();
+                  },
+                ),
+                const SizedBox(height: 12),
+                _ShareOption(
+                  icon: Icons.share_outlined,
+                  iconColor: AppColors.divider,
+                  title: 'Share App Link',
+                  subtitle: 'Invite friends to download Daily Blessings',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _shareAppLink();
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  // ── DELETE ACCOUNT ─────────────────────────────────────────────
-  void _confirmBlockAccount() {
-    Navigator.pop(context);
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1030),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Delete Account',
-            style: TextStyle(color: Color(0xFFE05C5C), fontFamily: 'Georgia')),
-        content: const Text(
-            'This will permanently delete your account and all data. This action cannot be undone.',
-            style: TextStyle(color: AppColors.textSecondary)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child:
-            const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              if (!mounted) return;
-              Navigator.pushReplacementNamed(context, '/login');
-            },
-            child: const Text('Delete Account',
-                style: TextStyle(color: Color(0xFFE05C5C))),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── SHARE APP BOTTOM SHEET ─────────────────────────────────────
   void _showShareAppSheet() {
-    Navigator.pop(context);
+    Navigator.pop(context); // close drawer first
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF1A0A2E),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          color: const Color(0xFF00087E),
+          borderRadius:
+          const BorderRadius.vertical(top: Radius.circular(24)),
           border: Border.all(color: AppColors.divider),
         ),
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
@@ -215,38 +303,25 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                  color: AppColors.divider,
+                  color: AppColors.gold,
                   borderRadius: BorderRadius.circular(2)),
             ),
             const SizedBox(height: 20),
-            ShaderMask(
-              shaderCallback: (b) => AppGradients.gold.createShader(b),
-              child: const Text('Share',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: 'Georgia')),
+            Text(
+              'Share App',
+              style: TextStyle(
+                  color: AppColors.gold,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'Georgia'),
             ),
             const SizedBox(height: 6),
-            const Text('Spread the word of God',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-            const SizedBox(height: 24),
-
-            // Share today's content to WhatsApp
-            _ShareOption(
-              icon: Icons.chat_bubble_outline,
-              iconColor: const Color(0xFF25D366),
-              title: 'Share Quote on WhatsApp',
-              subtitle: 'Send today\'s content directly to WhatsApp',
-              onTap: () {
-                Navigator.pop(context);
-                _shareToWhatsApp();
-              },
+            const Text(
+              'Spread the word of God',
+              style:
+              TextStyle(color: AppColors.textMuted, fontSize: 12),
             ),
-            const SizedBox(height: 12),
-
-            // Share app link
+            const SizedBox(height: 24),
             _ShareOption(
               icon: Icons.share_outlined,
               iconColor: AppColors.gold,
@@ -265,173 +340,264 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ── BUILD ──────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
       drawer: _buildDrawer(),
-      body: Container(
-        decoration: BoxDecoration(gradient: AppGradients.background),
-        child: Stack(
+      bottomNavigationBar: _bannerAd == null
+          ? const SizedBox.shrink()
+          : SizedBox(
+        width: _bannerAd!.size.width.toDouble(),
+        height: _bannerAd!.size.height.toDouble(),
+        child: AdWidget(ad: _bannerAd!),
+      ),
+      body: Column(
+        children: [
+          // ── Fixed top bar ──────────────────────────────────────
+          Container(
+            color: const Color(0xFF00087E),
+            child: SafeArea(
+              bottom: false,
+              child: _buildTopBar(),
+            ),
+          ),
+
+          // ── Scrollable body ────────────────────────────────────
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(gradient: AppGradients.background),
+              child: _isLoading
+                  ? const Center(
+                  child: CircularProgressIndicator(
+                      color: AppColors.gold))
+                  : _content != null
+                  ? _buildContentCard(_content!)
+                  : _buildEmptyCard(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── TOP BAR ────────────────────────────────────────────────────
+
+  Widget _buildTopBar() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          GestureDetector(
+            onTap: () => _scaffoldKey.currentState?.openDrawer(),
+            child:
+            const Icon(Icons.menu, color: AppColors.gold, size: 28),
+          ),
+          // ✅ Share icon — opens sheet only if content exists
+          GestureDetector(
+            onTap: _showShareSheet,
+            child: const Icon(Icons.share,
+                color: AppColors.gold, size: 26),
+          ),
+        ],
+      ),
+    );
+  }
+
+
+
+  Widget _buildContentCard(Map<String, String> content) {
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CustomPaint(
-                painter: StarsPainter(_stars), child: const SizedBox.expand()),
-            SafeArea(
-              child: Column(
-                children: [
-                  _buildTopBar(),
-                  Expanded(
-                    child: _isLoading
-                        ? const Center(
-                      child: CircularProgressIndicator(
-                        color: AppColors.gold,
-                      ),
-                    )
-                        : SingleChildScrollView(
-                      padding:
-                      const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 8),
-                          // Always show today's/notification content
-                          if (_content != null)
-                            _buildContentCard(_content!)
-                          else
-                            _buildEmptyCard(),
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 16),
+
+            // Date
+            Text(
+              _formattedDate(),
+              style: const TextStyle(
+                color: Color(0xFF1A1A3E),
+                fontSize: 13,
+                fontWeight: FontWeight.w400,
               ),
             ),
+            const SizedBox(height: 24),
+
+
+
+            Center(
+              child: Text(
+                _contentLabel(),
+                style: const TextStyle(
+                  color: AppColors.divider,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.5,
+                  fontFamily: 'Georgia',
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+
+            RepaintBoundary(
+              key: _shareKey,
+              child: _buildShareableCard(content),
+            ),
+
+            const SizedBox(height: 40),
+
+            Center(
+              child: Text(
+                'Have a Great Day!',
+                style: const TextStyle(
+                  color: AppColors.divider,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  fontFamily: 'Georgia',
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  // ── CONTENT CARD (notification + today's — same card) ──────────
-  Widget _buildContentCard(Map<String, String> content) {
+
+
+  Widget _buildShareableCard(Map<String, String> content) {
+
+    final fullText = content['full'] ?? '';
+    final reference = content['reference'] ?? '';  // e.g. "John 3:16"
+    final book   = content['book'] ?? '';
+    final chapter = content['chapter'] ?? '';
+    final verse  = content['verse'] ?? '';
+    final displayRef = (book.isNotEmpty && chapter.isNotEmpty && verse.isNotEmpty)
+        ? '$book $chapter:$verse'
+        : reference;
+
     return Container(
-      padding: const EdgeInsets.all(22),
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        gradient: AppGradients.card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.divider, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.gold.withOpacity(0.1),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        color: const Color(0xFF00087E),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Badge (reference) ───────────────────────────────────
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.gold.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.gold.withOpacity(0.3), width: 1),
-            ),
-            child: Text(
-              (content['reference'] ?? 'TODAY\'S BLESSING').toUpperCase(),
-              style: const TextStyle(
-                color: AppColors.gold,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-              ),
-            ),
-          ),
 
-          // ── Section (quote section name போன்றவை) ───────────────
-          if ((content['section'] ?? '').isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              content['section']!,
-              style:
-              TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12),
-            ),
-          ],
-
-          const SizedBox(height: 16),
-
-          // ── Full Content Text ───────────────────────────────────
-          Text(
-            content['full'] ?? '',
-            style: const TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 16,
-              fontStyle: FontStyle.italic,
-              height: 1.7,
-              fontFamily: 'Georgia',
-            ),
-          ),
-
+          // Center(
+          //   child: Container(
+          //     padding:
+          //     const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          //     decoration: BoxDecoration(
+          //       border: Border.all(color: AppColors.divider, width: 1.5),
+          //       borderRadius: BorderRadius.circular(6),
+          //     ),
+          //     child: Text(
+          //       _contentLabel(),
+          //       style: const TextStyle(
+          //         color: AppColors.divider,
+          //         fontSize: 13,
+          //         fontWeight: FontWeight.w700,
+          //         letterSpacing: 1.5,
+          //       ),
+          //     ),
+          //   ),
+          // ),
           const SizedBox(height: 20),
 
-          // ── Share Buttons ───────────────────────────────────────
-          Row(
+
+          Stack(
             children: [
-              // WhatsApp
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _shareToWhatsApp,
-                  icon: const Icon(Icons.chat_bubble_outline,
-                      color: Color(0xFF25D366), size: 16),
-                  label: const Text('WhatsApp',
-                      style:
-                      TextStyle(color: Color(0xFF25D366), fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFF25D366)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
+
+              Text(
+                fullText,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                  height: 1.7,
+                  foreground: Paint()
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = 2
+                    ..color = AppColors.divider,
                 ),
               ),
-              const SizedBox(width: 10),
-              // General Share
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _shareGeneral,
-                  icon: const Icon(Icons.share_outlined,
-                      color: AppColors.gold, size: 16),
-                  label: const Text('Share',
-                      style:
-                      TextStyle(color: AppColors.gold, fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.gold),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
+              // Fill layer
+              Text(
+                fullText,
+                style: const TextStyle(
+                  color: AppColors.goldLight,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                  height: 1.7,
                 ),
               ),
             ],
           ),
+
+
+          if (displayRef.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.gold.withOpacity(0.4)),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '📖 $displayRef',
+                  style: const TextStyle(
+                    color: AppColors.gold,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
+
+
+
       ),
     );
   }
 
-  // ── EMPTY STATE (content load ஆகலன்னா) ────────────────────────
+
+
+  String _formattedDate() {
+    final now = DateTime.now();
+    const days = [
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+      'Friday', 'Saturday', 'Sunday'
+    ];
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${days[now.weekday - 1]}, ${months[now.month - 1]} ${now.day}, ${now.year}';
+  }
+
   Widget _buildEmptyCard() {
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        gradient: AppGradients.card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.divider, width: 1),
-      ),
-      child: const Center(
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
         child: Text(
           'No content available.\nPlease check notification settings.',
           textAlign: TextAlign.center,
@@ -443,66 +609,91 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ── DRAWER ─────────────────────────────────────────────────────
+
   Widget _buildDrawer() {
     return Drawer(
       backgroundColor: Colors.transparent,
       child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1A0A2E), Color(0xFF0D0620)],
-          ),
-        ),
+        decoration: const BoxDecoration(color: Color(0xFF00087E)),
         child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // App header
               Container(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-                decoration: BoxDecoration(
-                    border: Border(
-                        bottom:
-                        BorderSide(color: AppColors.divider, width: 1))),
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
                 child: Row(
                   children: [
                     Container(
-                      width: 30,
-                      height: 30,
+                      width: 60,
+                      height: 60,
                       decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: AppGradients.gold),
-                      child: const Icon(Icons.person,
-                          color: Color(0xFF1A0A2E), size: 26),
-                    ),
-                    const SizedBox(width: 14),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ShaderMask(
-                          shaderCallback: (b) =>
-                              AppGradients.gold.createShader(b),
-                          child: const Text('Daily Blessings',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily: 'Georgia')),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.gold.withOpacity(0.3),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset(
+                          'assets/images/app_icon.png',
+                          width: 60,
+                          height: 60,
+                          fit: BoxFit.cover,
                         ),
-                        const Text('Walk with God every day',
-                            style: TextStyle(
-                                color: AppColors.textMuted, fontSize: 11)),
-                      ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Daily Soup Quotes',
+                      style: TextStyle(
+                          color: AppColors.gold,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'Georgia'),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+
+              const Divider(color: AppColors.divider, height: 1),
+              const SizedBox(height: 8),
+
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                child: Text(
+                  'Menu',
+                  style: TextStyle(
+                      color: AppColors.gold,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700),
+                ),
+              ),
+
+              _DrawerItem(
+                icon: Icons.settings,
+                label: 'Settings',
+                subtitle: '',
+                iconColor: AppColors.gold,
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.pushNamed(context, '/settings');
+                },
+              ),
+
+              const SizedBox(height: 8),
+              const Divider(color: AppColors.divider, height: 1),
+              const SizedBox(height: 8),
+
               _DrawerItem(
                 icon: Icons.star_outline_rounded,
                 label: 'Rate Us',
-                subtitle: 'Love the app? Give us 5 stars',
-                iconColor: const Color(0xFFFFD700),
+                subtitle: '',
+                iconColor: AppColors.gold,
                 onTap: () {
                   Navigator.pop(context);
                   _rateUs();
@@ -511,40 +702,23 @@ class _HomeScreenState extends State<HomeScreen> {
               _DrawerItem(
                 icon: Icons.share_outlined,
                 label: 'Share App',
-                subtitle: 'Share quote or invite friends',
+                subtitle: '',
                 iconColor: AppColors.gold,
                 onTap: _showShareAppSheet,
               ),
               _DrawerItem(
                 icon: Icons.shield_outlined,
                 label: 'Privacy Policy',
-                subtitle: 'How we handle your data',
-                iconColor: const Color(0xFF7C9EF8),
+                subtitle: '',
+                iconColor: AppColors.gold,
                 onTap: () {
                   Navigator.pop(context);
                   _openPrivacyPolicy();
                 },
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Divider(color: AppColors.divider),
-              ),
-              _DrawerItem(
-                icon: Icons.logout_rounded,
-                label: 'Logout',
-                subtitle: 'Sign out of your account',
-                iconColor: const Color(0xFFE05C5C),
-                labelColor: const Color(0xFFE05C5C),
-                onTap: _confirmLogout,
-              ),
-              _DrawerItem(
-                icon: Icons.block_rounded,
-                label: 'Delete Account',
-                subtitle: 'Permanently remove your account',
-                iconColor: const Color(0xFFE05C5C),
-                labelColor: const Color(0xFFE05C5C),
-                onTap: _confirmBlockAccount,
-              ),
+
+              const Spacer(),
+
 
             ],
           ),
@@ -552,64 +726,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-
-  // ── TOP BAR ────────────────────────────────────────────────────
-  Widget _buildTopBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          ShaderMask(
-            shaderCallback: (bounds) => AppGradients.gold.createShader(bounds),
-            child: const Text('Daily Blessings',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: 'Georgia',
-                    letterSpacing: 1)),
-          ),
-          Row(
-            children: [
-              _topBarIcon(Icons.notifications_outlined),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: () => _scaffoldKey.currentState?.openDrawer(),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.surface,
-                      border: Border.all(color: AppColors.divider)),
-                  child:
-                  const Icon(Icons.menu, color: AppColors.gold, size: 20),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _topBarIcon(IconData icon) {
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.divider)),
-      child: Icon(icon, color: AppColors.gold, size: 20),
-    );
-  }
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// DRAWER ITEM
-// ═══════════════════════════════════════════════════════════════════
 
 class _DrawerItem extends StatelessWidget {
   final IconData icon;
@@ -617,6 +735,7 @@ class _DrawerItem extends StatelessWidget {
   final String subtitle;
   final Color iconColor;
   final Color? labelColor;
+  final Widget? trailing;
   final VoidCallback onTap;
 
   const _DrawerItem({
@@ -626,6 +745,7 @@ class _DrawerItem extends StatelessWidget {
     required this.iconColor,
     required this.onTap,
     this.labelColor,
+    this.trailing,
   });
 
   @override
@@ -633,39 +753,24 @@ class _DrawerItem extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration:
-          BoxDecoration(borderRadius: BorderRadius.circular(14)),
+          padding:
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: iconColor.withOpacity(0.12)),
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
-              const SizedBox(width: 14),
+              Icon(icon, color: iconColor, size: 22),
+              const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label,
-                        style: TextStyle(
-                            color: labelColor ?? AppColors.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600)),
-                    Text(subtitle,
-                        style: const TextStyle(
-                            color: AppColors.textMuted, fontSize: 11)),
-                  ],
+                child: Text(
+                  label,
+                  style: TextStyle(
+                      color: labelColor ?? AppColors.gold,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600),
                 ),
               ),
-              Icon(Icons.chevron_right,
-                  color: AppColors.textMuted.withOpacity(0.5), size: 18),
+              if (trailing != null) trailing!,
             ],
           ),
         ),
@@ -674,9 +779,7 @@ class _DrawerItem extends StatelessWidget {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// SHARE OPTION
-// ═══════════════════════════════════════════════════════════════════
+
 
 class _ShareOption extends StatelessWidget {
   final IconData icon;
@@ -701,9 +804,10 @@ class _ShareOption extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.divider)),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.divider),
+        ),
         child: Row(
           children: [
             Container(
@@ -719,15 +823,19 @@ class _ShareOption extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title,
-                      style: const TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600)),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                        color: AppColors.divider,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 2),
-                  Text(subtitle,
-                      style: const TextStyle(
-                          color: AppColors.textMuted, fontSize: 12)),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                        color: AppColors.textMuted, fontSize: 12),
+                  ),
                 ],
               ),
             ),
