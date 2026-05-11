@@ -1,0 +1,130 @@
+{
+  "document_info": {
+    "type": "legal",
+    "last_updated": "March 26, 2026",
+    "applies_to": "Android App",
+    "contact_email": "mail@magwilglobal.com",
+    "compliance": [
+      "GDPR",
+      "CCPA"
+    ],
+    "services_used": [
+      "Firebase",
+      "Google Analytics for Firebase"
+    ]
+  },
+  "privacy_policy": {
+    "title": "Privacy Policy",
+    "last_updated": "March 26, 2026",
+    "introduction": "This Privacy Policy describes how [Your Name or Company Name] (\"we\", \"us\", or \"our\") collects, uses, and shares your information when you use our mobile application, [Your App Name] (the \"App\").",
+    "sections": [
+      {
+        "id": 1,
+        "title": "Information We Collect Automatically",
+        "description": "When you use the App, certain information is collected automatically via Google Firebase and Google Analytics for Firebase to help us understand how the App is being used and to improve its performance.",
+        "data_collected": [
+          {
+            "category": "Device Information",
+            "details": "Device model, operating system version, and unique device identifiers (like Android Advertising ID)."
+          },
+          {
+            "category": "Usage Data",
+            "details": "Which quotes you view, buttons you click, and how long you spend in the App."
+          },
+          {
+            "category": "Coarse Location",
+            "details": "Derived from your IP address (e.g., City/Country level) to help us understand our global audience."
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "How We Use Your Information",
+        "description": "We use the collected data for the following \"Legitimate Interests\" (under GDPR).",
+        "purposes": [
+          "To provide and maintain the App's functionality.",
+          "To analyze App performance and fix bugs/crashes.",
+          "To improve the user experience based on popular content."
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Third-Party Service Providers",
+        "description": "We share data with the following third-party provider to operate the App.",
+        "providers": [
+          {
+            "name": "Google Firebase",
+            "role": "Data Processor",
+            "purpose": "Database storage and analytics.",
+            "privacy_url": "https://policies.google.com/privacy"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Your Rights (GDPR & CCPA)",
+        "description": "Depending on your location, you have the following rights.",
+        "rights": [
+          {
+            "right": "Right to Access",
+            "description": "You can request a copy of the data we have about you."
+          },
+          {
+            "right": "Right to Deletion",
+            "description": "You can ask us to delete your data."
+          },
+          {
+            "right": "Right to Opt-Out",
+            "description": "You can stop all collection of information by uninstalling the App or by adjusting your \"Ads\" or \"Privacy\" settings on your Android device."
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Data Retention",
+        "analytics_retention_months": 14,
+        "analytics_note": "Default retention period for Google Analytics 4.",
+        "authentication_data": "Kept until you delete your account."
+      },
+      {
+        "id": 6,
+        "title": "Children's Privacy",
+        "minimum_age_general": 13,
+        "minimum_age_eu": 16,
+        "policy": "Our App is not intended for children under the minimum age thresholds. We do not knowingly collect personal data from children."
+      },
+      {
+        "id": 7,
+        "title": "Contact Us",
+        "email": "mail@magwilglobal.com"
+      }
+    ]
+  },
+  "terms_of_service": {
+    "title": "Terms of Service",
+    "last_updated": "March 26, 2026",
+    "introduction": "By downloading or using [Your App Name], these terms will automatically apply to you.",
+    "terms": [
+      {
+        "id": 1,
+        "title": "Use of Content",
+        "description": "All quotes and Bible verses are for personal, non-commercial use. You may share them using the built-in \"Share\" button."
+      },
+      {
+        "id": 2,
+        "title": "Prohibited Activity",
+        "description": "You may not attempt to extract the source code of the App or translate the App into other languages without our permission."
+      },
+      {
+        "id": 3,
+        "title": "Changes to the App",
+        "description": "We reserve the right to update or stop the App at any time."
+      },
+      {
+        "id": 4,
+        "title": "No Warranty",
+        "description": "The App is provided \"as is\" without any warranty. We are not responsible for any technical issues or data loss."
+      }
+    ]
+  }
+}
