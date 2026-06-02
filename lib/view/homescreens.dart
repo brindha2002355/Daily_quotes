@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:untitled/services/notification_service.dart';
 import 'package:untitled/view/widgets/app_navigator.dart';
 import 'package:untitled/view/widgets/appcolors.dart';
+import 'package:untitled/view/widgets/privacy_bottomsheet.dart';
 import 'package:untitled/view/widgets/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -37,40 +38,100 @@ class _HomeScreenState extends State<HomeScreen> {
   BannerAd? _bannerAd;
 
   static const String _appLink =
-      'https://play.google.com/store/apps/details?id=com.youapp';
+      'https://play.google.com/store/apps/details?id=com.magwil.daily_quotes';
 
-
+  // @override
+  // void initState() {
+  //   super.initState();
+  //
+  //   // ✅ Register callback FIRST before any async work
+  //   AppNavigator.onShowContent = ({required String type, required int index}) {
+  //     if (mounted) {
+  //       _loadContent(type, index);
+  //     }
+  //   };
+  //
+  //   // ✅ Use addPostFrameCallback so the widget tree is ready
+  //   WidgetsBinding.instance.addPostFrameCallback((_) {
+  //     final args = ModalRoute.of(context)?.settings.arguments;
+  //     if (args is Map && (args['type'] as String?)?.isNotEmpty == true) {
+  //       _loadContent(args['type'] as String, args['index'] as int);
+  //     } else if (widget.notifType.isNotEmpty) {
+  //       _loadContent(widget.notifType, widget.notifIndex);
+  //     } else {
+  //       _loadTodayContent();
+  //     }
+  //
+  //     _loadBannerAd();
+  //   });
+  // }
   @override
   void initState() {
     super.initState();
 
+    // ✅ Register live callback immediately
     AppNavigator.onShowContent = ({required String type, required int index}) {
       if (mounted) _loadContent(type, index);
-      _loadBannerAd();
     };
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final args = ModalRoute.of(context)?.settings.arguments;
-      if (args is Map && (args['type'] as String).isNotEmpty) {
-        _loadContent(args['type'] as String, args['index'] as int);
-      } else if (widget.notifType.isNotEmpty) {
-        _loadContent(widget.notifType, widget.notifIndex);
-      } else {
-        _loadTodayContent();
-      }
-    });
+      if (!mounted) return;
 
-    _loadBannerAd();
+      // ✅ Check pending payload from notification tap FIRST
+      bool handled = false;
+
+      AppNavigator.drainPending((type, index) {
+        handled = true;
+        _loadContent(type, index);
+      });
+
+      if (handled) {
+        _loadBannerAd();
+        return;
+      }
+
+      // ✅ Then check route arguments (pushNamedAndRemoveUntil with args)
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is Map && (args['type'] as String?)?.isNotEmpty == true) {
+        _loadContent(args['type'] as String, args['index'] as int);
+        _loadBannerAd();
+        return;
+      }
+
+      // ✅ Then widget props (cold start via main.dart)
+      if (widget.notifType.isNotEmpty) {
+        _loadContent(widget.notifType, widget.notifIndex);
+        _loadBannerAd();
+        return;
+      }
+
+      // ✅ Default: show today's content
+      _loadTodayContent();
+      _loadBannerAd();
+    });
   }
+
 
   void _loadBannerAd() {
     _bannerAd = BannerAd(
       size: AdSize.banner,
-      adUnitId: 'ca-app-pub-3940256099942544/6300978111',
-      listener: BannerAdListener(),
+      adUnitId: 'ca-app-pub-9096495587478274/6901937966',
+      listener: BannerAdListener(
+        onAdLoaded: (_) {
+          debugPrint('✅ Banner ad loaded');
+          if (mounted) setState(() {}); // ✅ triggers rebuild to show ad
+        },
+        onAdFailedToLoad: (ad, error) {
+          debugPrint('❌ Banner ad failed: ${error.message}');
+          ad.dispose();
+          if (mounted) setState(() => _bannerAd = null);
+        },
+      ),
       request: const AdRequest(),
     )..load();
   }
+
+
 
   @override
   void dispose() {
@@ -188,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _shareAppLink() async {
     await Share.share(
-      '✝️ Start your day with God\'s word! Download Daily Blessings:\n$_appLink',
+      '✝️ Start your day with God\'s word! Download Daily Soup Quotes:\n$_appLink',
       subject: 'Daily Soup Quotes App',
     );
   }
@@ -200,11 +261,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _openPrivacyPolicy() async {
-    final uri = Uri.parse('https://yourwebsite.com/privacy-policy');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+  void _openPrivacyPolicy() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const LegalBottomSheet(isPrivacy: true),
+    );
   }
 
   void _showShareSheet() {
@@ -250,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 6),
                 const Text(
                   'Spread the word of God',
-                  style: TextStyle(color: AppColors.gold, fontSize: 12),
+                  style: TextStyle(color: AppColors.goldLight, fontSize: 12),
                 ),
                 const SizedBox(height: 24),
                 _ShareOption(
@@ -268,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: Icons.share_outlined,
                   iconColor: AppColors.divider,
                   title: 'Share App Link',
-                  subtitle: 'Invite friends to download Daily Blessings',
+                  subtitle: 'Invite friends to download Daily Soup Quotes:',
                   onTap: () {
                     Navigator.pop(context);
                     _shareAppLink();
@@ -319,14 +382,14 @@ class _HomeScreenState extends State<HomeScreen> {
             const Text(
               'Spread the word of God',
               style:
-              TextStyle(color: AppColors.textMuted, fontSize: 12),
+              TextStyle(color: AppColors.gold, fontSize: 12),
             ),
             const SizedBox(height: 24),
             _ShareOption(
               icon: Icons.share_outlined,
               iconColor: AppColors.gold,
               title: 'Share App Link',
-              subtitle: 'Invite friends to download Daily Blessings',
+              subtitle: 'Invite friends to download Daily Soup Quotes:',
               onTap: () {
                 Navigator.pop(context);
                 _shareAppLink();
@@ -382,7 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── TOP BAR ────────────────────────────────────────────────────
+  //── TOP BAR ────────────────────────────────────────────────────
 
   Widget _buildTopBar() {
     return Padding(
@@ -549,7 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
 
-          if (displayRef.isNotEmpty) ...[
+          if (displayRef.isNotEmpty && (content['book']?.isNotEmpty == true)) ...[
             const SizedBox(height: 14),
             Align(
               alignment: Alignment.centerRight,
@@ -815,8 +878,8 @@ class _ShareOption extends StatelessWidget {
               height: 48,
               decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: iconColor.withOpacity(0.15)),
-              child: Icon(icon, color: iconColor, size: 24),
+                  color:AppColors.divider,),
+              child: Icon(icon, color: Colors.white, size: 24),
             ),
             const SizedBox(width: 14),
             Expanded(

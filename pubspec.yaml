@@ -75,10 +75,11 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
-     - assets/bible_verses_english.json
-     - assets/bible_verses_tamil.json
-     - assets/quotes.json
-     - assets/images/app_icon.png
+    - assets/bible_verses_english.json
+    - assets/bible_verses_tamil.json
+    - assets/quotes.json
+    - assets/images/app_icon.png
+    - shorebird.yaml
   #   - images/a_dot_ham.jpeg
 
   # An image asset can refer to one or more resolution-specific "variants", see

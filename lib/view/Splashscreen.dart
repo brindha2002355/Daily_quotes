@@ -1,3 +1,4 @@
+import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
 import 'package:untitled/view/widgets/appcolors.dart';
 import 'package:untitled/view/widgets/starpainter.dart';
@@ -88,11 +89,14 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Text(
+                      const AutoSizeText(
+                        maxLines: 1,
+                        minFontSize: 10,
                         'Inspiring Your Daily Walk with God',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: AppColors.gold,
-                          fontSize: 14,
+                          color: Colors.white,
+                          fontSize: 12,
                         ),
                       ),
                     ],

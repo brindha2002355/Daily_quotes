@@ -1,4 +1,4 @@
-package com.example.untitled
+package com.magwil.dailysoupquotes
 
 import io.flutter.embedding.android.FlutterActivity
 

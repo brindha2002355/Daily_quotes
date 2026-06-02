@@ -30,11 +30,11 @@ class GoldButton extends StatelessWidget {
         width: width ?? double.infinity,
       // height: 82,
         decoration: BoxDecoration(
-          gradient: AppGradients.gold,
+          color: AppColors.divider,
           borderRadius: BorderRadius.circular(30),
           boxShadow: [
             BoxShadow(
-              color: AppColors.gold.withOpacity(0.4),
+              color: AppColors.divider.withOpacity(0.4),
               blurRadius: 16,
               offset: const Offset(0, 6),
             ),
@@ -49,7 +49,7 @@ class GoldButton extends StatelessWidget {
             style:  Theme.of(context).textTheme.bodySmall?.copyWith(
               fontSize: 12,
               fontWeight: FontWeight.bold,
-              color: Colors.black,
+              color: Colors.white,
             ),
           ),
 

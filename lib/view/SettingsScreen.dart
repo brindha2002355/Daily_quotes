@@ -28,9 +28,15 @@ class _SettingsPageState extends State<SettingsPage> {
     if (state == null) return;
     setState(() {
       _pushNotificationsEnabled = state.notifEnabled;
-      if (state.contentType == 'quotes') {
+
+      // BEFORE — 'quote' (singular) handle ஆகல
+      // if (state.contentType == 'quotes') {
+
+      // AFTER — both 'quotes' and 'quote' handle ஆகும்
+      final ct = state.contentType;
+      if (ct == 'quotes' || ct == 'quote') {
         _selectedContentType = 'Quotes';
-      } else if (state.contentType == 'verse_ta') {
+      } else if (ct == 'verse_ta') {
         _selectedContentType = 'Bible Verses';
         _selectedLanguage = 'Tamil';
       } else {
@@ -344,16 +350,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
                     const SizedBox(height: 40),
 
-                    Center(
-                      child: Text(
-                        'Version 0.0.1',
-                        style: TextStyle(
-                          color: const Color(0xFF1A1A3E).withOpacity(0.3),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
+
                   ],
                 ),
               ),
